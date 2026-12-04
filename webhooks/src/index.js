@@ -1,4 +1,5 @@
 const HEARTBEAT_TIMEOUT_MS = 5 * 60 * 1000;
+const HEARTBEAT_LIVE_WINDOW_MS = 10 * 60 * 1000;
 
 function escapeHtml(value) {
   return String(value)
@@ -40,32 +41,30 @@ export default {
         try {
           await expireStaleHeartbeats(env);
 
-          const latest = await env.dynaword_webhooks.prepare(
-            "SELECT id, time, status, repos FROM heartbeats ORDER BY id DESC LIMIT 1"
-          ).first();
-
           const lastLive = await env.dynaword_webhooks.prepare(
             "SELECT time, repos FROM heartbeats WHERE status = 'live' ORDER BY time DESC LIMIT 1"
           ).first();
 
-          const status = latest ? latest.status : "unknown";
+          const lastLiveMs = lastLive ? Date.parse(lastLive.time) : NaN;
+          const isLive = Number.isFinite(lastLiveMs) && Date.now() - lastLiveMs < HEARTBEAT_LIVE_WINDOW_MS; // status = live if lastLive is less than 10 mins old
+          const status = isLive ? "live" : "offline";
           const lastLiveTime = lastLive ? lastLive.time : "Never";
-          const repos = parseRepos(lastLive ? lastLive.repos : latest?.repos);
+          const repos = parseRepos(lastLive?.repos);
           const reposText = repos.length ? repos.map(escapeHtml).join(", ") : "None";
 
           const html = `
           <!doctype html>
-            <html lang="en">
-            <head>
-              <meta charset="utf-8">
-              <title>Dynaword Agent Status</title>
-            </head>
-            <body>
-              <h1>Dynaword Agent</h1>
-              <p>Status: <strong>${escapeHtml(status)}</strong></p>
-              <p>Last live heartbeat: ${escapeHtml(lastLiveTime)}</p>
-              <p>Monitored repos: ${reposText}</p>
-            </body>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <title>Dynaword Agent Status</title>
+          </head>
+          <body>
+            <h1>Dynaword Agent</h1>
+            <p>Status: <strong>${escapeHtml(status)}</strong></p>
+            <p>Last live heartbeat: ${escapeHtml(lastLiveTime)}</p>
+            <p>Monitored repos: ${reposText}</p>
+          </body>
           </html>`;
 
           return new Response(html, {
