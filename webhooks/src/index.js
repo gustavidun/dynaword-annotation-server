@@ -56,14 +56,27 @@ export default {
           <!doctype html>
           <html lang="en">
           <head>
+            <style>
+            body {
+              font-family: Helvetica, Arial;
+              font-size: 2rem;
+            }
+            div {
+              padding: 2rem;
+              width: 800px;
+              margin: 0, auto;
+            }
+            </style>
             <meta charset="utf-8">
             <title>Dynaword Agent Status</title>
           </head>
           <body>
-            <h1>Dynaword Agent</h1>
-            <p>Status: <strong>${escapeHtml(status)}</strong></p>
-            <p>Last live heartbeat: ${escapeHtml(lastLiveTime)}</p>
-            <p>Monitored repos: ${reposText}</p>
+            <div>
+              <h1>Dynaword Agent</h1>
+              <p>Status: <strong>${escapeHtml(status)}</strong></p>
+              <p>Last live heartbeat: ${escapeHtml(lastLiveTime)}</p>
+              <p>Monitored repos: ${reposText}</p>
+            <div>
           </body>
           </html>`;
 
