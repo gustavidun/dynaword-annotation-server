@@ -63,8 +63,6 @@ export default {
             }
             div {
               padding: 2rem;
-              width: 800px;
-              margin: 0, auto;
             }
             </style>
             <meta charset="utf-8">
