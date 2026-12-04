@@ -37,6 +37,9 @@ def parse_and_run_commands(webhooks : list[Webhook]):
         if webhook.status == "completed":
             continue
         
+        if webhook.payload.get("event").get("scope") != "discussion.comment":
+            continue
+
         mark_webhooks_completed([webhook.id])
 
         comment = webhook.payload.get("comment", {}).get("content", "")

@@ -77,6 +77,14 @@ def get_discussion(repo_id: str, discussion_num: int, hf_token: str = HF_TOKEN) 
     )
 
 
+def get_discussion_by_ref(repo_id: str, ref: str, hf_token: str = HF_TOKEN) -> Discussion:
+    """Return details for the discussion matching a PR ref like 'refs/pr/2'."""
+    match = re.fullmatch(r"refs/pr/(\d+)", ref)
+    if not match:
+        raise ValueError(f"Invalid PR ref: {ref!r}")
+    return get_discussion(repo_id, int(match.group(1)), hf_token=hf_token)
+
+
 def add_comment(discussion : Discussion, comment: str, hf_token: str = HF_TOKEN) -> DiscussionComment:
     """Add a comment to a discussion."""
     return api.comment_discussion(

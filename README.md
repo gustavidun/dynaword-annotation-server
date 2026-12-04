@@ -73,6 +73,8 @@ WEBHOOK_SECRET=your_webhook_shared_secret
 
 Edit [`config.yaml`](./config.yaml) to configure the bot `name`, `hf_repo_ids`, `model`, `webhook_url`, and polling `interval_minutes`.
 
+> **Important:** `name` in [`config.yaml`](./config.yaml) must match the Hugging Face username of the account associated with `HF_TOKEN`. The bot uses `name` both for `@<name>` command mentions and to recognize and skip its own commits when running CI checks on PR updates.
+
 ### 3. Build and Run
 Build and start the bot with Docker Compose:
 ```bash

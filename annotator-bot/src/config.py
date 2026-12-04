@@ -17,7 +17,7 @@ CONFIG_PATH = ROOT / CONFIG_NAME
 with open(CONFIG_PATH, "r", encoding="utf-8") as f:
     _cfg = yaml.safe_load(f) or {}
 
-NAME: str = _cfg.get("name", "dynaword-bot")
+NAME: str = _cfg.get("name", "dynaword-agent")
 INTERVAL_MINUTES: int = _cfg.get("interval_minutes", 5)
 HF_REPO_IDS: list[str] = _cfg.get("hf_repo_ids", [""])
 PARQUET_PATTERN: str = _cfg.get("parquet_pattern", "data/*/data.parquet")
