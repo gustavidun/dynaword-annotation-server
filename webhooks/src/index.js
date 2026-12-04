@@ -1,5 +1,133 @@
+const HEARTBEAT_TIMEOUT_MS = 5 * 60 * 1000;
+
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function parseRepos(rawRepos) {
+  if (!rawRepos) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(rawRepos);
+    return Array.isArray(parsed) ? parsed : [parsed];
+  } catch {
+    return [rawRepos];
+  }
+}
+
+async function expireStaleHeartbeats(env) {
+  const cutoff = new Date(Date.now() - HEARTBEAT_TIMEOUT_MS).toISOString();
+  await env.dynaword_webhooks.prepare(
+    "UPDATE heartbeats SET status = 'offline' WHERE status = 'pending' AND time < ?"
+  ).bind(cutoff).run();
+}
+
 export default {
   async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+
+    // ----------------------------------------------------
+    // HEARTBEAT ROUTES
+    // ----------------------------------------------------
+    if (url.pathname === "/heartbeat") {
+      if (request.method === "GET") {
+        try {
+          await expireStaleHeartbeats(env);
+
+          const latest = await env.dynaword_webhooks.prepare(
+            "SELECT id, time, status, repos FROM heartbeats ORDER BY id DESC LIMIT 1"
+          ).first();
+
+          const lastLive = await env.dynaword_webhooks.prepare(
+            "SELECT time, repos FROM heartbeats WHERE status = 'live' ORDER BY time DESC LIMIT 1"
+          ).first();
+
+          const status = latest ? latest.status : "unknown";
+          const lastLiveTime = lastLive ? lastLive.time : "Never";
+          const repos = parseRepos(lastLive ? lastLive.repos : latest?.repos);
+          const reposText = repos.length ? repos.map(escapeHtml).join(", ") : "None";
+
+          const html = `
+          <!doctype html>
+            <html lang="en">
+            <head>
+              <meta charset="utf-8">
+              <title>Dynaword Agent Status</title>
+            </head>
+            <body>
+              <h1>Dynaword Agent</h1>
+              <p>Status: <strong>${escapeHtml(status)}</strong></p>
+              <p>Last live heartbeat: ${escapeHtml(lastLiveTime)}</p>
+              <p>Monitored repos: ${reposText}</p>
+            </body>
+          </html>`;
+
+          return new Response(html, {
+            status: 200,
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          });
+        } catch (error) {
+          console.error("Heartbeat read error:", error);
+          return new Response("Internal Server Error", { status: 500 });
+        }
+      }
+
+      if (request.method === "PATCH" || request.method === "POST") {
+        if (request.headers.get("X-Webhook-Secret") !== env.WEBHOOK_SECRET) {
+          return new Response("Unauthorized", { status: 401 });
+        }
+
+        try {
+          await expireStaleHeartbeats(env);
+
+          const body = await request.json().catch(() => ({}));
+          const reposValue = Array.isArray(body.repos)
+            ? JSON.stringify(body.repos)
+            : typeof body.repos === "string"
+              ? body.repos
+              : JSON.stringify([]);
+
+          const latest = await env.dynaword_webhooks.prepare(
+            "SELECT id, status FROM heartbeats ORDER BY id DESC LIMIT 1"
+          ).first();
+
+          if (!latest) {
+            return new Response(
+              JSON.stringify({ success: false, error: "No heartbeat record found" }),
+              { status: 404, headers: { "Content-Type": "application/json" } }
+            );
+          }
+
+          if (latest.status === "offline") {
+            return new Response(
+              JSON.stringify({ success: false, error: "Latest heartbeat already expired (offline)", id: latest.id }),
+              { status: 409, headers: { "Content-Type": "application/json" } }
+            );
+          }
+
+          await env.dynaword_webhooks.prepare(
+            "UPDATE heartbeats SET status = 'live', repos = ? WHERE id = ?"
+          ).bind(reposValue, latest.id).run();
+
+          return new Response(
+            JSON.stringify({ success: true, id: latest.id }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        } catch (error) {
+          console.error("Heartbeat update error:", error);
+          return new Response("Internal Server Error", { status: 500 });
+        }
+      }
+
+      return new Response("Method Not Allowed", { status: 405 });
+    }
+
     // ----------------------------------------------------
     // ROUTE 1: GET (used to poll pending tasks)
     // ----------------------------------------------------
@@ -83,14 +211,31 @@ export default {
   },
 
   // ----------------------------------------------------
-  // CRON TRIGGER: Cleans up the database automatically
+  // CRON TRIGGER: Creates heartbeats & cleans up old rows
   // ----------------------------------------------------
   async scheduled(event, env, ctx) {
+    if (event.cron === "*/5 * * * *") {
+      console.log("Creating heartbeat record...");
+      try {
+        await expireStaleHeartbeats(env);
+        await env.dynaword_webhooks.prepare(
+          "INSERT INTO heartbeats (time, status, repos) VALUES (?, ?, ?)"
+        ).bind(new Date().toISOString(), "pending", null).run();
+        console.log("Heartbeat record created.");
+      } catch (error) {
+        console.error("Failed to create heartbeat record:", error);
+      }
+      return;
+    }
+
     console.log("Running scheduled database cleanup...");
     try {
       // Delete rows that are older than 7 days
       await env.dynaword_webhooks.prepare(
         "DELETE FROM webhooks WHERE created_at < datetime('now', '-7 days')"
+      ).run();
+      await env.dynaword_webhooks.prepare(
+        "DELETE FROM heartbeats WHERE time < datetime('now', '-7 days')"
       ).run();
       console.log("Cleanup successful.");
     } catch (error) {

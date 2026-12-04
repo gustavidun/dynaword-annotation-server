@@ -8,7 +8,7 @@ database_name = "dynaword-webhooks"
 database_id = "4d5d93ed-41cc-4cb9-85dc-99be0da5d270"
 
 [triggers]
-crons = ["0 0 * * *"] # Run every day at midnight UTC
+crons = ["*/5 * * * *", "0 0 * * *"] # Create heartbeat every 5 minutes; clean up daily at midnight UTC
 
 [observability]
 enabled = false

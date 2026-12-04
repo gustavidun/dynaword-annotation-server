@@ -48,3 +48,20 @@ def mark_webhooks_completed(ids: list[int]) -> bool:
     except Exception as e:
         print(f"Error updating webhooks: {e}")
         return False
+
+
+def send_heartbeat(repos: list[str]) -> bool:
+    """Pings the Cloudflare Worker to mark the latest heartbeat row as live."""
+    try:
+        response = requests.patch(
+            f"{WEBHOOK_URL}/heartbeat",
+            headers={"X-Webhook-Secret": WEBHOOK_SECRET},
+            json={"repos": repos},
+            timeout=10,
+        )
+        if response.status_code != 200:
+            print(f"Failed to send heartbeat: {response.status_code}")
+        return response.status_code == 200
+    except Exception as e:
+        print(f"Error sending heartbeat: {e}")
+        return False

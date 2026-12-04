@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime
 from fastapi import FastAPI
@@ -7,12 +8,16 @@ from pathlib import Path
 from src.config import HF_REPO_IDS, INTERVAL_MINUTES
 from src.hf_api import get_unannotated_datasets, create_pr
 from src.annotate import annotate_dataset
-from src.db import get_pending_webhooks
+from src.db import get_pending_webhooks, send_heartbeat
 from src.commands import parse_and_run_commands
 from src.repos import init_repos
 
 init_repos()
 scheduler = AsyncIOScheduler()
+
+async def heartbeat():
+    """Ping the Cloudflare Worker to mark the latest heartbeat as live."""
+    await asyncio.to_thread(send_heartbeat, HF_REPO_IDS)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -23,7 +28,15 @@ async def lifespan(app: FastAPI):
         id="nth_minute_job",
         replace_existing=True
     )
+    scheduler.add_job(
+        heartbeat,
+        trigger="interval",
+        seconds=60,
+        id="heartbeat_job",
+        replace_existing=True
+    )
     scheduler.start()
+    await heartbeat()
     print(f"APScheduler started. Watching '{HF_REPO_IDS}' every 30 seconds.")
 
     yield
