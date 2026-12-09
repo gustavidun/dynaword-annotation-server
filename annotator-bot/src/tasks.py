@@ -209,7 +209,7 @@ def run_ci_tests_task(discussion: Discussion):
     comment_id = _find_ci_comment_id(fresh_discussion)
     run_tests_task(
         fresh_discussion,
-        initial_message=f"{CI_COMMENT_PREFIX}\n*This comment updates automatically when new commits are pushed*",
+        initial_message=f"{CI_COMMENT_PREFIX} \n*This comment updates automatically when new commits are pushed*",
         comment_id=comment_id,
     )
 
