@@ -29,20 +29,25 @@ def checkout_pr(repo_id: str, pr_num: int):
     subprocess.run(["git", "fetch", "origin", f"+refs/pr/{pr_num}:pr/{pr_num}"], check=True, cwd=repo_dir)
     subprocess.run(["git", "checkout", "-f", f"pr/{pr_num}"], check=True, cwd=repo_dir)
 
-def run_test(repo_id: str) -> tuple[bool, str]:
+def run_test(repo_id: str) -> tuple[bool, str, str]:
     repo_dir = repo_dirs[repo_id]
+    log_path = repo_dir / "test_results.log"
+    log_path.unlink(missing_ok=True)
+
     cmd = ". .venv/bin/activate && uv run pytest src/tests/"
     result = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, cwd=repo_dir)
-    output = (result.stdout + result.stderr).strip()
-    if output:
-        print(output)
+    summary = (result.stdout + result.stderr).strip()
+    if summary:
+        print(summary)
+
+    test_log = log_path.read_text(encoding="utf-8", errors="replace").strip() if log_path.exists() else ""
 
     if result.returncode == 0:
         print("All tests passed!")
-        return True, output
+        return True, summary, test_log
 
     print(f"Tests failed with exit code {result.returncode}")
-    return False, output
+    return False, summary, test_log
 
 def run_update_descriptive_statistics(repo_id: str, datasets: list[str] | None = None):
     repo_dir = repo_dirs[repo_id]

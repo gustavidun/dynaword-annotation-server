@@ -37,22 +37,23 @@ def _require_pull_request(discussion: Discussion, error_prefix: str) -> bool:
     return True
 
 
-def _format_test_results(content: str) -> str:
+def _format_spoiler(title: str, content: str) -> str:
     if not content:
         return ""
     fence = "````" if "```" in content else "```"
-    return f"\n\n<details>\n<summary>Test results</summary>\n\n{fence}\n{content}\n{fence}\n\n</details>"
+    return f"\n\n<details>\n<summary>{title}</summary>\n\n{fence}\n{content}\n{fence}\n\n</details>"
 
 
 def _run_tests(discussion: Discussion, status: StatusComment):
     try:
-        passed, results = run_test(discussion.repo_id)
+        passed, summary, test_log = run_test(discussion.repo_id)
     except Exception as e:
         status.append(f"**ERROR**: Failed to run tests. Error message: `{e}`.")
         return
 
     prefix = "**INFO**: Tests passed." if passed else "**ERROR**: Tests failed."
-    status.append(f"{prefix}{_format_test_results(results)}")
+    spoilers = _format_spoiler("Test summary", summary) + _format_spoiler("Test results", test_log)
+    status.append(f"{prefix}{spoilers}")
 
 
 def _update_and_upload_stats(
@@ -194,7 +195,7 @@ def run_ci_tests_task(discussion: Discussion):
     comment_id = _find_ci_comment_id(fresh_discussion)
     run_tests_task(
         fresh_discussion,
-        initial_message=f"{CI_COMMENT_PREFIX} Running tests...",
+        initial_message=f"{CI_COMMENT_PREFIX} Running tests... *(this comment updates automatically when new commits are pushed)*",
         comment_id=comment_id,
     )
 
