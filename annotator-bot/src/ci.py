@@ -1,5 +1,5 @@
 from src.commands import command_queue
-from src.db import Webhook, mark_webhooks_completed
+from src.db import Webhook
 from src.hf_api import get_discussion_by_ref
 from src.config import NAME
 
@@ -18,15 +18,10 @@ def parse_ci_jobs(webhooks: list[Webhook]):
         if webhook.status == "completed":
             continue
 
-        event = webhook.payload.get("event") or {}
-        if event.get("scope") != "repo.content":
-            continue
-
         print("Repo webhook received.")
 
         repo_name = (webhook.payload.get("repo") or {}).get("name")
         if not repo_name:
-            mark_webhooks_completed([webhook.id])
             continue
 
         updated_refs = webhook.payload.get("updatedRefs") or []
@@ -61,5 +56,3 @@ def parse_ci_jobs(webhooks: list[Webhook]):
             print("Valid commit. Adding to queue.")
             queued_refs.add(ref)
             command_queue.put((f"@{NAME} tests", discussion))
-
-        mark_webhooks_completed([webhook.id])

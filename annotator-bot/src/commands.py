@@ -5,7 +5,7 @@ from traceback import format_exc
 from huggingface_hub import Discussion
 
 from src.annotate import annotate_dataset
-from src.db import Webhook, mark_webhooks_completed 
+from src.db import Webhook
 from src.hf_api import (
     get_discussion, add_comment,
     update_comment, upload_to_pr, get_datasets
@@ -36,11 +36,6 @@ def parse_and_run_commands(webhooks : list[Webhook]):
     for webhook in webhooks:
         if webhook.status == "completed":
             continue
-        
-        if webhook.payload.get("event").get("scope") != "discussion.comment":
-            continue
-
-        mark_webhooks_completed([webhook.id])
 
         comment = webhook.payload.get("comment", {}).get("content", "")
 

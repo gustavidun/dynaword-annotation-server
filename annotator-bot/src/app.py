@@ -6,9 +6,9 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from pathlib import Path
 
 from src.config import HF_REPO_IDS, INTERVAL_MINUTES
-from src.hf_api import get_unannotated_datasets, create_pr
-from src.annotate import annotate_dataset
-from src.db import get_pending_webhooks, send_heartbeat
+
+from src.db import Webhook, get_pending_webhooks, mark_webhooks_completed, send_heartbeat
+from src.ci import parse_ci_jobs
 from src.commands import parse_and_run_commands
 from src.repos import init_repos
 
@@ -58,13 +58,37 @@ async def root():
         "interval_minutes": INTERVAL_MINUTES
     }
 
+def handle_webhooks(webhooks: list[Webhook]):
+    """Route pending webhooks to their handlers and mark them as completed."""
+    pending = [w for w in webhooks if w.status != "completed"]
+    if not pending:
+        return
+
+    command_webhooks = []
+    ci_webhooks = []
+
+    for webhook in pending:
+        scope = (webhook.payload.get("event") or {}).get("scope")
+        if scope == "discussion.comment":
+            command_webhooks.append(webhook)
+        elif scope == "repo.content":
+            ci_webhooks.append(webhook)
+
+    try:
+        if command_webhooks:
+            parse_and_run_commands(command_webhooks)
+        if ci_webhooks:
+            parse_ci_jobs(ci_webhooks)
+    finally:
+        mark_webhooks_completed([w.id for w in pending])
+
 @app.get("/fetch_webhooks")
 async def fetch_webhooks():
     """Fetch pending webhooks from D1 and run any commands found."""
     webhooks = get_pending_webhooks()
     print(f"Fetched {len(webhooks)} webhooks from Cloudflare D1.")
     if webhooks:
-        parse_and_run_commands(webhooks)
+        handle_webhooks(webhooks)
     return {"status": "Ran commands."}
 
 
