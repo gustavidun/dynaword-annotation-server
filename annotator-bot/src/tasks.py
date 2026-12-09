@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from traceback import format_exc
 
 from huggingface_hub import Discussion
@@ -9,13 +9,13 @@ from src.hf_api import add_comment, get_datasets, get_discussion, update_comment
 from src.repos import checkout_pr, repo_dirs, run_test, run_update_descriptive_statistics
 from src.util import get_dataset_path
 
-CI_COMMENT_PREFIX = "**CI:**"
+CI_COMMENT_PREFIX = "**CI Test Status**"
 MAX_SPOILER_CHARS = 60_000
 
 
 def _format_status(level: str, message: str) -> str:
-    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    return f"**{level}** ({ts}): {message}"
+    ts = datetime.now().strftime("%y-%m-%d %H:%M")
+    return f"**{level}** (**{ts}**): {message}"
 
 
 class StatusComment:
@@ -209,7 +209,7 @@ def run_ci_tests_task(discussion: Discussion):
     comment_id = _find_ci_comment_id(fresh_discussion)
     run_tests_task(
         fresh_discussion,
-        initial_message=f"{CI_COMMENT_PREFIX} Automatic testing – *This comment updates automatically when new commits are pushed*",
+        initial_message=f"{CI_COMMENT_PREFIX}\n*This comment updates automatically when new commits are pushed*",
         comment_id=comment_id,
     )
 
