@@ -29,17 +29,20 @@ def checkout_pr(repo_id: str, pr_num: int):
     subprocess.run(["git", "fetch", "origin", f"+refs/pr/{pr_num}:pr/{pr_num}"], check=True, cwd=repo_dir)
     subprocess.run(["git", "checkout", "-f", f"pr/{pr_num}"], check=True, cwd=repo_dir)
 
-def run_test(repo_id: str):
+def run_test(repo_id: str) -> tuple[bool, str]:
     repo_dir = repo_dirs[repo_id]
-    cmd = ". .venv/bin/activate && set -o pipefail; uv run pytest src/tests/ | tee test_results.log" # run tests manually with pipefail so we still capture exit errors
-    
-    try:
-        subprocess.run(["bash", "-c", cmd], check=True, cwd=repo_dir)
+    cmd = ". .venv/bin/activate && uv run pytest src/tests/"
+    result = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, cwd=repo_dir)
+    output = (result.stdout + result.stderr).strip()
+    if output:
+        print(output)
+
+    if result.returncode == 0:
         print("All tests passed!")
-        return repo_dir / "test_results.log"
-    except subprocess.CalledProcessError as e:
-        print(f"Tests failed with exit code {e.returncode}")
-        raise
+        return True, output
+
+    print(f"Tests failed with exit code {result.returncode}")
+    return False, output
 
 def run_update_descriptive_statistics(repo_id: str, datasets: list[str] | None = None):
     repo_dir = repo_dirs[repo_id]

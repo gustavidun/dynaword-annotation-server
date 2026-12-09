@@ -2,6 +2,7 @@ from src.commands import command_queue
 from src.db import Webhook
 from src.hf_api import get_discussion_by_ref
 from src.config import NAME
+from src.tasks import run_ci_tests_task
 
 
 def _is_bot_commit(discussion, sha: str) -> bool:
@@ -55,4 +56,4 @@ def parse_ci_jobs(webhooks: list[Webhook]):
             
             print("Valid commit. Adding to queue.")
             queued_refs.add(ref)
-            command_queue.put((f"@{NAME} tests", discussion))
+            command_queue.put((run_ci_tests_task, discussion))
