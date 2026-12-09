@@ -32,7 +32,6 @@ def checkout_pr(repo_id: str, pr_num: int):
 def run_test(repo_id: str) -> tuple[bool, str, str]:
     repo_dir = repo_dirs[repo_id]
     log_path = repo_dir / "test_results.log"
-    log_path.unlink(missing_ok=True)
 
     cmd = ". .venv/bin/activate && uv run pytest src/tests/"
     result = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, cwd=repo_dir)
