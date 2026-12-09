@@ -22,6 +22,8 @@ def parse_ci_jobs(webhooks: list[Webhook]):
         if event.get("scope") != "repo.content":
             continue
 
+        print("Repo webhook received.")
+
         repo_name = (webhook.payload.get("repo") or {}).get("name")
         if not repo_name:
             mark_webhooks_completed([webhook.id])
@@ -42,6 +44,8 @@ def parse_ci_jobs(webhooks: list[Webhook]):
             if ref in queued_refs:
                 continue
 
+            print("Valid refs number.")
+
             try:
                 discussion = get_discussion_by_ref(repo_name, ref)
             except Exception as e:
@@ -53,7 +57,8 @@ def parse_ci_jobs(webhooks: list[Webhook]):
 
             if _is_bot_commit(discussion, new_sha):
                 continue
-
+            
+            print("Valid commit. Adding to queue.")
             queued_refs.add(ref)
             command_queue.put((f"@{NAME} tests", discussion))
 
