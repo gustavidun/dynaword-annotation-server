@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from traceback import format_exc
 
 from huggingface_hub import Discussion
@@ -8,7 +9,13 @@ from src.hf_api import add_comment, get_datasets, get_discussion, update_comment
 from src.repos import checkout_pr, repo_dirs, run_test, run_update_descriptive_statistics
 from src.util import get_dataset_path
 
-CI_COMMENT_PREFIX = "**[CI]**"
+CI_COMMENT_PREFIX = "**CI:**"
+MAX_SPOILER_CHARS = 60_000
+
+
+def _format_status(level: str, message: str) -> str:
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    return f"**{level}** ({ts}): {message}"
 
 
 class StatusComment:
@@ -18,16 +25,16 @@ class StatusComment:
         self.discussion = discussion
         self.message = initial_message
         if comment_id is None:
-            self.comment = add_comment(discussion, initial_message)
+            self.comment = add_comment(discussion, self.message)
         else:
-            self.comment = update_comment(discussion, comment_id, initial_message)
+            self.comment = update_comment(discussion, comment_id, self.message)
 
-    def append(self, line: str):
-        self.message += f"\n \n {line}"
+    def append(self, level: str, message: str):
+        self.message += f"\n \n {_format_status(level, message)}"
         update_comment(self.discussion, self.comment.id, self.message)
 
-    def preview(self, line: str):
-        update_comment(self.discussion, self.comment.id, f"{self.message}\n \n {line}")
+    def preview(self, level: str, message: str):
+        update_comment(self.discussion, self.comment.id, f"{self.message}\n \n {_format_status(level, message)}")
 
 
 def _require_pull_request(discussion: Discussion, error_prefix: str) -> bool:
@@ -35,9 +42,6 @@ def _require_pull_request(discussion: Discussion, error_prefix: str) -> bool:
         add_comment(discussion, f"{error_prefix} Discussion is not a pull request.")
         return False
     return True
-
-
-MAX_SPOILER_CHARS = 60_000
 
 
 def _format_spoiler(title: str, content: str) -> str:
@@ -53,11 +57,12 @@ def _run_tests(discussion: Discussion, status: StatusComment):
     try:
         passed, output = run_test(discussion.repo_id)
     except Exception as e:
-        status.append(f"**ERROR**: Failed to run tests. Error message: `{e}`.")
+        status.append("ERROR", f"Failed to run tests. Error message: `{e}`.")
         return
 
-    prefix = "**INFO**: Tests passed." if passed else "**ERROR**: Tests failed."
-    status.append(f"{prefix}{_format_spoiler('Test results', output)}")
+    level = "INFO" if passed else "ERROR"
+    summary = "Tests passed." if passed else "Tests failed."
+    status.append(level, f"{summary}{_format_spoiler('Test results', output)}")
 
 
 def _update_and_upload_stats(
@@ -71,7 +76,7 @@ def _update_and_upload_stats(
     try:
         stats_files = run_update_descriptive_statistics(discussion.repo_id)
         if success_message is None:
-            status.append("**INFO**: Descriptive statistics updated.")
+            status.append("INFO", "Descriptive statistics updated.")
         upload_to_pr(
             discussion.repo_id,
             local_path=[str(f) for f in stats_files],
@@ -79,9 +84,9 @@ def _update_and_upload_stats(
             commit_message=commit_message,
         )
         if success_message is not None:
-            status.append(success_message)
+            status.append("SUCCESS", success_message)
     except Exception as e:
-        status.append(f"**ERROR**: {error_message}: `{e}`")
+        status.append("ERROR", f"{error_message}: `{e}`")
 
 
 def ping(discussion: Discussion, *args):
@@ -104,12 +109,12 @@ def add_annotations(discussion: Discussion, *args):
             add_comment(discussion, f"Annotation failed. Dataset '{dataset_name}' not found in this PR.")
             return
 
-        status = StatusComment(discussion, f"**INFO**: Starting annotation for `{dataset_name}`...")
+        status = StatusComment(discussion, _format_status("INFO", f"Starting annotation for `{dataset_name}`..."))
 
         try:
             checkout_pr(discussion.repo_id, discussion.num)
         except Exception as e:
-            status.append(f"**ERROR**: Failed to checkout PR. Error message: `{e}`.")
+            status.append("ERROR", f"Failed to checkout PR. Error message: `{e}`.")
             return
 
         try:
@@ -122,17 +127,18 @@ def add_annotations(discussion: Discussion, *args):
                 dataset_name=dataset_name,
             ):
                 status.preview(
-                    f"**INFO**: Progress: {progress['percent']}% ({progress['completed']}/{progress['total']}) "
-                    f"— {progress['docs_per_min']} docs/min, ~{progress['eta_min']} min remaining"
+                    "INFO",
+                    f"Progress: {progress['percent']}% ({progress['completed']}/{progress['total']}) "
+                    f"— {progress['docs_per_min']} docs/min, ~{progress['eta_min']} min remaining",
                 )
                 if "dest" in progress:
                     dest = progress["dest"]
 
             if dest is None:
                 raise RuntimeError("annotate_dataset finished without producing a file.")
-            status.append("**INFO**: Annotation completed.")
+            status.append("INFO", "Annotation completed.")
         except Exception as e:
-            status.append(f"**ERROR**: Annotation failed. Error message: `{e}` Traceback: `{format_exc(15)}`")
+            status.append("ERROR", f"Annotation failed. Error message: `{e}` Traceback: `{format_exc(15)}`")
             return
 
         _run_tests(discussion, status)
@@ -144,9 +150,9 @@ def add_annotations(discussion: Discussion, *args):
                 pr_num=discussion.num,
                 commit_message=f"Add annotations for {dataset_name}",
             )
-            status.append(f"**SUCCESS**: Uploaded annotations for `{dataset_name}`.")
+            status.append("SUCCESS", f"Uploaded annotations for `{dataset_name}`.")
         except Exception as e:
-            status.append(f"**ERROR**: Failed to upload annotations. Error message: `{e}`.")
+            status.append("ERROR", f"Failed to upload annotations. Error message: `{e}`.")
             return
 
         _update_and_upload_stats(
@@ -158,7 +164,7 @@ def add_annotations(discussion: Discussion, *args):
     except Exception as err:
         print(f"Annotation failed: {err}")
         if "status" in locals():
-            status.append(f"**ERROR**: Annotation failed. Error message: `{err}`")
+            status.append("ERROR", f"Annotation failed. Error message: `{err}`")
 
 
 def _find_ci_comment_id(discussion: Discussion) -> str | None:
@@ -177,18 +183,22 @@ def _find_ci_comment_id(discussion: Discussion) -> str | None:
 def run_tests_task(
     discussion: Discussion,
     *args,
-    initial_message: str = "**INFO**: Running tests...",
+    initial_message: str | None = None,
     comment_id: str | None = None,
 ):
     if not _require_pull_request(discussion, "Test failed."):
         return
 
-    status = StatusComment(discussion, initial_message, comment_id=comment_id)
+    status = StatusComment(
+        discussion,
+        initial_message or _format_status("INFO", "Running tests..."),
+        comment_id=comment_id,
+    )
 
     try:
         checkout_pr(discussion.repo_id, discussion.num)
     except Exception as e:
-        status.append(f"**ERROR**: Failed to checkout PR. Error message: `{e}`.")
+        status.append("ERROR", f"Failed to checkout PR. Error message: `{e}`.")
         return
 
     _run_tests(discussion, status)
@@ -199,7 +209,7 @@ def run_ci_tests_task(discussion: Discussion):
     comment_id = _find_ci_comment_id(fresh_discussion)
     run_tests_task(
         fresh_discussion,
-        initial_message=f"{CI_COMMENT_PREFIX} Running tests... *(this comment updates automatically when new commits are pushed)*",
+        initial_message=f"{CI_COMMENT_PREFIX} Automatic testing – *This comment updates automatically when new commits are pushed*",
         comment_id=comment_id,
     )
 
@@ -208,12 +218,12 @@ def update_descriptive_statistics_task(discussion: Discussion, *args):
     if not _require_pull_request(discussion, "Failed."):
         return
 
-    status = StatusComment(discussion, "**INFO**: Updating descriptive statistics...")
+    status = StatusComment(discussion, _format_status("INFO", "Updating descriptive statistics..."))
 
     try:
         checkout_pr(discussion.repo_id, discussion.num)
     except Exception as e:
-        status.append(f"**ERROR**: Failed to checkout PR. Error message: `{e}`.")
+        status.append("ERROR", f"Failed to checkout PR. Error message: `{e}`.")
         return
 
     _update_and_upload_stats(
@@ -221,5 +231,5 @@ def update_descriptive_statistics_task(discussion: Discussion, *args):
         status,
         "Update descriptive statistics",
         error_message="Failed to update descriptive statistics. Error",
-        success_message="**SUCCESS**: Descriptive statistics updated and uploaded.",
+        success_message="Descriptive statistics updated and uploaded.",
     )
