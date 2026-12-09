@@ -37,23 +37,27 @@ def _require_pull_request(discussion: Discussion, error_prefix: str) -> bool:
     return True
 
 
+MAX_SPOILER_CHARS = 60_000
+
+
 def _format_spoiler(title: str, content: str) -> str:
     if not content:
         return ""
+    if len(content) > MAX_SPOILER_CHARS:
+        content = "...(truncated)...\n" + content[-MAX_SPOILER_CHARS:]
     fence = "````" if "```" in content else "```"
     return f"\n\n<details>\n<summary>{title}</summary>\n\n{fence}\n{content}\n{fence}\n\n</details>"
 
 
 def _run_tests(discussion: Discussion, status: StatusComment):
     try:
-        passed, summary, test_log = run_test(discussion.repo_id)
+        passed, output = run_test(discussion.repo_id)
     except Exception as e:
         status.append(f"**ERROR**: Failed to run tests. Error message: `{e}`.")
         return
 
     prefix = "**INFO**: Tests passed." if passed else "**ERROR**: Tests failed."
-    spoilers = _format_spoiler("Test summary", summary) + _format_spoiler("Test results", test_log)
-    status.append(f"{prefix}{spoilers}")
+    status.append(f"{prefix}{_format_spoiler('Test results', output)}")
 
 
 def _update_and_upload_stats(
