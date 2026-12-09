@@ -25,16 +25,16 @@ class StatusComment:
         self.discussion = discussion
         self.message = initial_message
         if comment_id is None:
-            self.comment = add_comment(discussion, self.message)
+            self.comment_id = add_comment(discussion, self.message).id
         else:
-            self.comment = update_comment(discussion, comment_id, self.message)
+            self.comment_id = comment_id
 
     def append(self, level: str, message: str):
         self.message += f"\n \n {_format_status(level, message)}"
-        update_comment(self.discussion, self.comment.id, self.message)
+        update_comment(self.discussion, self.comment_id, self.message)
 
     def preview(self, level: str, message: str):
-        update_comment(self.discussion, self.comment.id, f"{self.message}\n \n {_format_status(level, message)}")
+        update_comment(self.discussion, self.comment_id, f"{self.message}\n \n {_format_status(level, message)}")
 
 
 def _require_pull_request(discussion: Discussion, error_prefix: str) -> bool:
