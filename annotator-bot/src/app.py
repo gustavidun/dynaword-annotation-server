@@ -71,7 +71,7 @@ def handle_webhooks(webhooks: list[Webhook]):
         scope = (webhook.payload.get("event") or {}).get("scope")
         if scope == "discussion.comment":
             command_webhooks.append(webhook)
-        elif scope == "repo.content":
+        elif scope in {"repo.content", "discussion"}:
             ci_webhooks.append(webhook)
 
     try:
