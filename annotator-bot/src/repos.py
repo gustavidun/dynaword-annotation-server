@@ -29,6 +29,13 @@ def checkout_pr(repo_id: str, pr_num: int):
     subprocess.run(["git", "fetch", "origin", f"+refs/pr/{pr_num}:pr/{pr_num}"], check=True, cwd=repo_dir)
     subprocess.run(["git", "checkout", "-f", f"pr/{pr_num}"], check=True, cwd=repo_dir)
 
+
+def checkout_main(repo_id: str):
+    repo_dir = repo_dirs[repo_id]
+    subprocess.run(["git", "fetch", "origin", "main"], check=True, cwd=repo_dir)
+    subprocess.run(["git", "checkout", "-f", "main"], check=True, cwd=repo_dir)
+    subprocess.run(["git", "reset", "--hard", "origin/main"], check=True, cwd=repo_dir)
+
 def run_test(repo_id: str) -> tuple[bool, str]:
     repo_dir = repo_dirs[repo_id]
     cmd = ". .venv/bin/activate && uv run pytest -v -rA src/tests/"

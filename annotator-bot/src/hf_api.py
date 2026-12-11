@@ -85,6 +85,23 @@ def get_discussion_by_ref(repo_id: str, ref: str, hf_token: str = HF_TOKEN) -> D
     return get_discussion(repo_id, int(match.group(1)), hf_token=hf_token)
 
 
+def get_or_create_discussion(repo_id: str, title: str, hf_token: str = HF_TOKEN) -> Discussion:
+    """Return an open non-PR discussion with the given title, or create one."""
+    discussions = api.get_repo_discussions(repo_id, repo_type="dataset", token=hf_token or None)
+    for disc in discussions:
+        if not disc.is_pull_request and disc.status == "open" and disc.title == title:
+            return get_discussion(repo_id, disc.num, hf_token=hf_token)
+
+    created = api.create_discussion(
+        repo_id=repo_id,
+        repo_type="dataset",
+        title=title,
+        pull_request=False,
+        token=hf_token or None,
+    )
+    return get_discussion(repo_id, created.num, hf_token=hf_token)
+
+
 def add_comment(discussion : Discussion, comment: str, hf_token: str = HF_TOKEN) -> DiscussionComment:
     """Add a comment to a discussion."""
     return api.comment_discussion(

@@ -1,8 +1,10 @@
 from src.commands import command_queue
 from src.db import Webhook
-from src.hf_api import get_discussion_by_ref
+from src.hf_api import get_discussion_by_ref, get_or_create_discussion
 from src.config import NAME
-from src.tasks import run_ci_tests_task
+from src.tasks import run_ci_main_tests_task, run_ci_tests_task
+
+MAIN_CI_DISCUSSION_TITLE = "CI Main Test Status"
 
 
 def _is_bot_commit(discussion, sha: str) -> bool:
@@ -14,7 +16,8 @@ def _is_bot_commit(discussion, sha: str) -> bool:
 
 
 def parse_ci_jobs(webhooks: list[Webhook]):
-    """Parse CI jobs from webhooks and queue tests for PRs with new commits."""
+    """Parse CI jobs from webhooks and queue tests for main and PRs with new commits."""
+    queued_refs: set[tuple[str, str]] = set()
     for webhook in webhooks:
         if webhook.status == "completed":
             continue
@@ -29,15 +32,27 @@ def parse_ci_jobs(webhooks: list[Webhook]):
         if isinstance(updated_refs, dict):
             updated_refs = [updated_refs]
 
-        queued_refs: set[str] = set()
         for ref_update in updated_refs:
             ref = ref_update.get("ref", "")
             new_sha = ref_update.get("newSha")
             old_sha = ref_update.get("oldSha")
 
-            if not ref.startswith("refs/pr/") or not new_sha or new_sha == old_sha:
+            if not new_sha or new_sha == old_sha or (repo_name, ref) in queued_refs:
                 continue
-            if ref in queued_refs:
+
+            if ref == "refs/heads/main":
+                try:
+                    discussion = get_or_create_discussion(repo_name, MAIN_CI_DISCUSSION_TITLE)
+                except Exception as e:
+                    print(f"Failed to get or create '{MAIN_CI_DISCUSSION_TITLE}' for {repo_name}: {e}")
+                    continue
+
+                print("Valid commit on main. Adding to queue.")
+                queued_refs.add((repo_name, ref))
+                command_queue.put((run_ci_main_tests_task, discussion))
+                continue
+
+            if not ref.startswith("refs/pr/"):
                 continue
 
             print("Valid refs number.")
@@ -53,7 +68,7 @@ def parse_ci_jobs(webhooks: list[Webhook]):
 
             if _is_bot_commit(discussion, new_sha):
                 continue
-            
+
             print("Valid commit. Adding to queue.")
-            queued_refs.add(ref)
+            queued_refs.add((repo_name, ref))
             command_queue.put((run_ci_tests_task, discussion))

@@ -6,7 +6,7 @@ from huggingface_hub import Discussion
 from src.annotate import annotate_dataset
 from src.config import NAME
 from src.hf_api import add_comment, get_datasets, get_discussion, update_comment, upload_to_pr
-from src.repos import checkout_pr, repo_dirs, run_test, run_update_descriptive_statistics
+from src.repos import checkout_main, checkout_pr, repo_dirs, run_test, run_update_descriptive_statistics
 from src.util import get_dataset_path
 
 CI_COMMENT_PREFIX = "**CI Test Status**"
@@ -53,16 +53,17 @@ def _format_spoiler(title: str, content: str) -> str:
     return f"\n\n<details>\n<summary>{title}</summary>\n\n{fence}\n{content}\n{fence}\n\n</details>"
 
 
-def _run_tests(discussion: Discussion, status: StatusComment):
+def _run_tests(discussion: Discussion, status: StatusComment) -> bool:
     try:
         passed, output = run_test(discussion.repo_id)
     except Exception as e:
         status.append("ERROR", f"Failed to run tests. Error message: `{e}`.")
-        return
+        return False
 
     level = "INFO" if passed else "ERROR"
     summary = "Tests passed." if passed else "Tests failed."
     status.append(level, f"{summary}{_format_spoiler('Test results', output)}")
+    return passed
 
 
 def _update_and_upload_stats(
@@ -141,8 +142,6 @@ def add_annotations(discussion: Discussion, *args):
             status.append("ERROR", f"Annotation failed. Error message: `{e}` Traceback: `{format_exc(15)}`")
             return
 
-        _run_tests(discussion, status)
-
         try:
             upload_to_pr(
                 discussion.repo_id,
@@ -161,6 +160,11 @@ def add_annotations(discussion: Discussion, *args):
             f"Add descriptive statistics for {dataset_name}",
             error_message="Failed to update descriptive statistics. You may need to update them manually. Error",
         )
+
+        if run_ci_tests_task(discussion):
+            status.append("INFO", "Tests passed (see CI Test Status).")
+        else:
+            status.append("ERROR", "Tests failed (see CI Test Status).")
     except Exception as err:
         print(f"Annotation failed: {err}")
         if "status" in locals():
@@ -180,37 +184,62 @@ def _find_ci_comment_id(discussion: Discussion) -> str | None:
     return None
 
 
+def _execute_tests_in_discussion(
+    discussion: Discussion,
+    checkout_fn,
+    *,
+    initial_message: str,
+    comment_id: str | None = None,
+    checkout_target: str = "PR",
+) -> bool:
+    status = StatusComment(discussion, initial_message, comment_id=comment_id)
+
+    try:
+        checkout_fn()
+    except Exception as e:
+        status.append("ERROR", f"Failed to checkout {checkout_target}. Error message: `{e}`.")
+        return False
+
+    return _run_tests(discussion, status)
+
+
 def run_tests_task(
     discussion: Discussion,
     *args,
     initial_message: str | None = None,
     comment_id: str | None = None,
-):
+) -> bool:
     if not _require_pull_request(discussion, "Test failed."):
-        return
+        return False
 
-    status = StatusComment(
+    return _execute_tests_in_discussion(
         discussion,
-        initial_message or _format_status("INFO", "Running tests..."),
+        lambda: checkout_pr(discussion.repo_id, discussion.num),
+        initial_message=initial_message or _format_status("INFO", "Running tests..."),
         comment_id=comment_id,
+        checkout_target="PR",
     )
 
-    try:
-        checkout_pr(discussion.repo_id, discussion.num)
-    except Exception as e:
-        status.append("ERROR", f"Failed to checkout PR. Error message: `{e}`.")
-        return
 
-    _run_tests(discussion, status)
-
-
-def run_ci_tests_task(discussion: Discussion):
+def run_ci_tests_task(discussion: Discussion) -> bool:
     fresh_discussion = get_discussion(discussion.repo_id, discussion.num)
     comment_id = _find_ci_comment_id(fresh_discussion)
-    run_tests_task(
+    return run_tests_task(
         fresh_discussion,
         initial_message=f"{CI_COMMENT_PREFIX} \n*This comment updates automatically when new commits are pushed*",
         comment_id=comment_id,
+    )
+
+
+def run_ci_main_tests_task(discussion: Discussion) -> bool:
+    fresh_discussion = get_discussion(discussion.repo_id, discussion.num)
+    comment_id = _find_ci_comment_id(fresh_discussion)
+    return _execute_tests_in_discussion(
+        fresh_discussion,
+        lambda: checkout_main(fresh_discussion.repo_id),
+        initial_message=f"{CI_COMMENT_PREFIX} \n*This comment updates automatically when commits are pushed or merged to main*",
+        comment_id=comment_id,
+        checkout_target="main",
     )
 
 
