@@ -5,6 +5,7 @@ from src.config import NAME
 from src.tasks import run_ci_main_tests_task, run_ci_tests_task
 
 MAIN_CI_DISCUSSION_TITLE = "CI Main Test Status"
+MAIN_CI_DISCUSSION_DESCRIPTION = "Automated CI test status for commits and PR merges to `main`."
 
 
 def _is_bot_commit(discussion, sha: str) -> bool:
@@ -19,7 +20,11 @@ def _queue_main_ci(repo_name: str, queued_refs: set[tuple[str, str]]):
     if (repo_name, "refs/heads/main") in queued_refs:
         return
     try:
-        discussion = get_or_create_discussion(repo_name, MAIN_CI_DISCUSSION_TITLE)
+        discussion = get_or_create_discussion(
+            repo_name,
+            MAIN_CI_DISCUSSION_TITLE,
+            description=MAIN_CI_DISCUSSION_DESCRIPTION,
+        )
     except Exception as e:
         print(f"Failed to get or create '{MAIN_CI_DISCUSSION_TITLE}' for {repo_name}: {e}")
         return
@@ -39,7 +44,8 @@ def parse_ci_jobs(webhooks: list[Webhook]):
         repo_name = (webhook.payload.get("repo") or {}).get("name")
         if not repo_name:
             continue
-
+        
+        # if PR merge
         event = webhook.payload.get("event") or {}
         if event.get("scope") == "discussion":
             disc = webhook.payload.get("discussion") or {}
@@ -67,10 +73,12 @@ def parse_ci_jobs(webhooks: list[Webhook]):
             if not new_sha or new_sha == old_sha or (repo_name, ref) in queued_refs:
                 continue
 
+            # if commit to main
             if ref == "refs/heads/main":
                 _queue_main_ci(repo_name, queued_refs)
                 continue
 
+            # skip if not commit to PR
             if not ref.startswith("refs/pr/"):
                 continue
 

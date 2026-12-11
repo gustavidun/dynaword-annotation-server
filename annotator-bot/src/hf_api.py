@@ -85,7 +85,12 @@ def get_discussion_by_ref(repo_id: str, ref: str, hf_token: str = HF_TOKEN) -> D
     return get_discussion(repo_id, int(match.group(1)), hf_token=hf_token)
 
 
-def get_or_create_discussion(repo_id: str, title: str, hf_token: str = HF_TOKEN) -> Discussion:
+def get_or_create_discussion(
+    repo_id: str,
+    title: str,
+    description: str = "Automated discussion opened by Dynaword Agent.",
+    hf_token: str = HF_TOKEN,
+) -> Discussion:
     """Return an open non-PR discussion with the given title, or create one."""
     discussions = api.get_repo_discussions(repo_id, repo_type="dataset", token=hf_token or None)
     for disc in discussions:
@@ -96,6 +101,7 @@ def get_or_create_discussion(repo_id: str, title: str, hf_token: str = HF_TOKEN)
         repo_id=repo_id,
         repo_type="dataset",
         title=title,
+        description=description,
         pull_request=False,
         token=hf_token or None,
     )

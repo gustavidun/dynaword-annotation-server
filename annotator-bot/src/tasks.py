@@ -53,14 +53,14 @@ def _format_spoiler(title: str, content: str) -> str:
     return f"\n\n<details>\n<summary>{title}</summary>\n\n{fence}\n{content}\n{fence}\n\n</details>"
 
 
-def _run_tests(discussion: Discussion, status: StatusComment) -> bool:
+def _run_tests(discussion: Discussion, status: StatusComment, pass_level: str = "INFO") -> bool:
     try:
         passed, output = run_test(discussion.repo_id)
     except Exception as e:
         status.append("ERROR", f"Failed to run tests. Error message: `{e}`.")
         return False
 
-    level = "INFO" if passed else "ERROR"
+    level = pass_level if passed else "ERROR"
     summary = "Tests passed." if passed else "Tests failed."
     status.append(level, f"{summary}{_format_spoiler('Test results', output)}")
     return passed
@@ -191,6 +191,7 @@ def _execute_tests_in_discussion(
     initial_message: str,
     comment_id: str | None = None,
     checkout_target: str = "PR",
+    pass_level: str = "INFO",
 ) -> bool:
     status = StatusComment(discussion, initial_message, comment_id=comment_id)
 
@@ -200,7 +201,7 @@ def _execute_tests_in_discussion(
         status.append("ERROR", f"Failed to checkout {checkout_target}. Error message: `{e}`.")
         return False
 
-    return _run_tests(discussion, status)
+    return _run_tests(discussion, status, pass_level=pass_level)
 
 
 def run_tests_task(
@@ -208,6 +209,7 @@ def run_tests_task(
     *args,
     initial_message: str | None = None,
     comment_id: str | None = None,
+    pass_level: str = "INFO",
 ) -> bool:
     if not _require_pull_request(discussion, "Test failed."):
         return False
@@ -218,6 +220,7 @@ def run_tests_task(
         initial_message=initial_message or _format_status("INFO", "Running tests..."),
         comment_id=comment_id,
         checkout_target="PR",
+        pass_level=pass_level,
     )
 
 
@@ -228,6 +231,7 @@ def run_ci_tests_task(discussion: Discussion) -> bool:
         fresh_discussion,
         initial_message=f"{CI_COMMENT_PREFIX} \n*This comment updates automatically when new commits are pushed*",
         comment_id=comment_id,
+        pass_level="STATUS",
     )
 
 
@@ -240,6 +244,7 @@ def run_ci_main_tests_task(discussion: Discussion) -> bool:
         initial_message=f"{CI_COMMENT_PREFIX} \n*This comment updates automatically when commits are pushed or merged to main*",
         comment_id=comment_id,
         checkout_target="main",
+        pass_level="STATUS",
     )
 
 
